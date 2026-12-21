@@ -21,16 +21,12 @@ MAILING address to confirm it's the same person (owner-occupied or absentee).
 Stdlib only.
 """
 import csv
-import glob
-import gzip
-import json
 import re
 import sys
 from collections import Counter
 
 import lake
 
-LAKE = str(lake.LAKE_ROOT)
 STOP = {"LLC", "INC", "TRUST", "TRUSTEE", "THE", "LIVING", "FAMILY", "ESTATE",
         "ET", "AL", "REVOCABLE", "CO", "LP", "LLP", "JR", "SR", "II", "III"}
 COMMON_SURNAME = 60  # owner-parcels sharing a surname above this => "verify"
@@ -44,35 +40,30 @@ def toks(name):
 def load_owners():
     """name-set -> list of parcel dicts; plus a surname frequency counter."""
     owners, surname_freq = {}, Counter()
-    for f in glob.glob(f"{LAKE}/portlandmaps/taxlots/captured_date=*/*.ndjson.gz"):
-        for line in gzip.open(f, "rt"):
-            o = json.loads(line)
-            parcel = {
-                "rno": o.get("RNO"),
-                "site": " ".join(x for x in (o.get("SITEADDR"), o.get("SITECITY"),
-                                             o.get("SITEZIP")) if x).strip(),
-                "mail": " ".join(x for x in (o.get("OWNERADDR"), o.get("OWNERCITY"),
-                                             o.get("OWNERSTATE"), o.get("OWNERZIP")) if x).strip(),
-            }
-            for fld in ("OWNER1", "OWNER2"):
-                raw = o.get(fld)
-                ts = toks(raw)
-                if len(ts) >= 2:
-                    owners.setdefault(ts, []).append(parcel)
-                    surname_freq[raw.split()[0].upper()] += 1  # owners are LAST-first
-        break  # one (latest) partition is the current parcel base
+    for o in lake.iter_dataset("portlandmaps/taxlots", latest_only=True):
+        parcel = {
+            "rno": o.get("RNO"),
+            "site": " ".join(x for x in (o.get("SITEADDR"), o.get("SITECITY"),
+                                         o.get("SITEZIP")) if x).strip(),
+            "mail": " ".join(x for x in (o.get("OWNERADDR"), o.get("OWNERCITY"),
+                                         o.get("OWNERSTATE"), o.get("OWNERZIP")) if x).strip(),
+        }
+        for fld in ("OWNER1", "OWNER2"):
+            raw = o.get(fld)
+            ts = toks(raw)
+            if len(ts) >= 2:
+                owners.setdefault(ts, []).append(parcel)
+                surname_freq[raw.split()[0].upper()] += 1  # owners are LAST-first
     return owners, surname_freq
 
 
 def load_cases():
     """Unique bankruptcy cases from every daily capture (dedup by case_number)."""
     cases = {}
-    for f in sorted(glob.glob(f"{LAKE}/pacer-d-oregon/bankruptcy/captured_date=*/*.ndjson.gz")):
-        for line in gzip.open(f, "rt"):
-            r = json.loads(line)
-            cn = r.get("case_number")
-            if cn and cn not in cases:
-                cases[cn] = r
+    for r in lake.iter_dataset("pacer-d-oregon/bankruptcy"):
+        cn = r.get("case_number")
+        if cn and cn not in cases:
+            cases[cn] = r
     return cases
 
 

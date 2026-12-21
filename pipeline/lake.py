@@ -88,6 +88,42 @@ def lake_uri():
     return f"s3://{cfg['bucket']}" if cfg else str(LAKE_ROOT)
 
 
+def iter_dataset(relprefix, latest_only=False):
+    """Yield parsed JSON records from a dataset's .ndjson.gz captures, reading
+    from Spaces when configured, else the local lake -- the read counterpart to
+    the write seam above. `relprefix` is the lake path up to the dataset, e.g.
+    "portlandmaps/taxlots" or "pacer-d-oregon/bankruptcy". latest_only yields
+    only the newest captured_date partition."""
+    cfg = spaces_config()
+    if cfg:
+        c = _s3_client(cfg)
+        keys = []
+        paginator = c.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=cfg["bucket"],
+                                        Prefix=f"{relprefix}/captured_date="):
+            keys += [o["Key"] for o in page.get("Contents", [])
+                     if o["Key"].endswith(".ndjson.gz")]
+        keys.sort()
+        if latest_only and keys:
+            keys = keys[-1:]
+        for key in keys:
+            body = c.get_object(Bucket=cfg["bucket"], Key=key)["Body"].read()
+            for line in gzip.decompress(body).decode().splitlines():
+                if line.strip():
+                    yield json.loads(line)
+    else:
+        import glob
+        files = sorted(glob.glob(
+            f"{LAKE_ROOT}/{relprefix}/captured_date=*/*.ndjson.gz"))
+        if latest_only and files:
+            files = files[-1:]
+        for f in files:
+            with gzip.open(f, "rt") as fh:
+                for line in fh:
+                    if line.strip():
+                        yield json.loads(line)
+
+
 def _put_bytes(rel, data: bytes):
     """Write raw bytes into the lake. The ONE seam: local filesystem by default,
     or an S3 put_object into Spaces when Secret Keys/do_spaces.json is present."""
