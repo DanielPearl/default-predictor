@@ -36,6 +36,13 @@ DATASETS = [
 
 def _connect():
     con = duckdb.connect()
+    # Bound memory so the conversion survives small boxes (spills to disk instead
+    # of OOM-killing on big datasets).
+    con.execute("SET preserve_insertion_order=false")
+    con.execute("SET memory_limit='1200MB'")
+    tmp = ROOT / "data" / "duckdb_tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    con.execute(f"SET temp_directory='{tmp}'")
     cfg = lake.spaces_config()
     if cfg:
         con.execute("INSTALL httpfs")
