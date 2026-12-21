@@ -40,7 +40,7 @@ def _connect():
     # of OOM-killing on big datasets).
     con.execute("SET preserve_insertion_order=false")
     con.execute("SET memory_limit='1200MB'")
-    tmp = ROOT / "data" / "duckdb_tmp"
+    tmp = Path(__file__).resolve().parents[1] / "data" / "duckdb_tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     con.execute(f"SET temp_directory='{tmp}'")
     cfg = lake.spaces_config()
